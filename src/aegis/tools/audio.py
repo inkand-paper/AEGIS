@@ -20,7 +20,7 @@ class AudioGenerateArgs(BaseModel):
     prompt: str = Field(min_length=1, max_length=2000, description="Text or audio prompt.")
     path: str = Field(description="Workspace path ending in .wav, .mp3, .ogg or .flac.")
     duration_s: float = Field(default=2.0, ge=0.25, le=30.0)
-    voice: str = Field(default="alloy", min_length=1, max_length=64)
+    voice: str | None = Field(default=None, min_length=1, max_length=64)
     seed: int | None = Field(default=None)
     overwrite: bool = Field(default=False)
 

@@ -40,6 +40,7 @@ class Settings(BaseSettings):
     audio_api_key: SecretStr | None = None
     audio_base_url: str | None = None
     audio_model: str | None = None
+    audio_voice: str | None = None
 
     video_provider: str = "procedural"  # procedural | openai | custom
     video_api_key: SecretStr | None = None

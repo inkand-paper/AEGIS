@@ -355,6 +355,7 @@ def _audio_provider() -> AudioProvider:
         api_key=key,
         base_url=settings.audio_base_url,
         model=settings.audio_model,
+        voice=settings.audio_voice,
     )
 
 

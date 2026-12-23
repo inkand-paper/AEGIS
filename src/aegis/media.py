@@ -135,7 +135,13 @@ class AudioProvider(Protocol):
     depicts_prompt: bool
 
     async def generate(
-        self, prompt: str, *, fmt: AudioFormat, duration_s: float, voice: str, seed: int | None
+        self,
+        prompt: str,
+        *,
+        fmt: AudioFormat,
+        duration_s: float,
+        voice: str | None,
+        seed: int | None,
     ) -> GeneratedMedia: ...
 
 
@@ -145,7 +151,13 @@ class ProceduralAudioProvider:
     depicts_prompt = False
 
     async def generate(
-        self, prompt: str, *, fmt: AudioFormat, duration_s: float, voice: str, seed: int | None
+        self,
+        prompt: str,
+        *,
+        fmt: AudioFormat,
+        duration_s: float,
+        voice: str | None,
+        seed: int | None,
     ) -> GeneratedMedia:
         if fmt != "wav":
             raise MediaError("offline test audio provider only writes .wav files")
@@ -180,16 +192,24 @@ class OpenAIAudioProvider:
         api_key: str,
         base_url: str = "https://api.openai.com/v1",
         model: str = "gpt-4o-mini-tts",
+        default_voice: str = "alloy",
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._api_key = api_key
         self._base_url = base_url.rstrip("/")
         self._model = model
+        self._default_voice = default_voice
         self._transport = transport
         self.endpoint: str | None = f"{self._base_url}/audio/speech"
 
     async def generate(
-        self, prompt: str, *, fmt: AudioFormat, duration_s: float, voice: str, seed: int | None
+        self,
+        prompt: str,
+        *,
+        fmt: AudioFormat,
+        duration_s: float,
+        voice: str | None,
+        seed: int | None,
     ) -> GeneratedMedia:
         kwargs: dict[str, Any] = {"timeout": 120.0}
         if self._transport is not None:
@@ -203,7 +223,7 @@ class OpenAIAudioProvider:
                     json={
                         "model": self._model,
                         "input": prompt,
-                        "voice": voice,
+                        "voice": voice or self._default_voice,
                         "response_format": fmt,
                     },
                 )
@@ -222,6 +242,7 @@ def build_audio_provider(
     api_key: str | None = None,
     base_url: str | None = None,
     model: str | None = None,
+    voice: str | None = None,
 ) -> AudioProvider:
     name = kind.strip().lower()
     if name in {"", "procedural"}:
@@ -231,7 +252,12 @@ def build_audio_provider(
             raise ValueError(f"AEGIS_AUDIO_API_KEY is required for audio provider {name!r}")
         resolved_base = (base_url or "https://api.openai.com/v1").rstrip("/")
         resolved_model = model or "gpt-4o-mini-tts"
-        return OpenAIAudioProvider(api_key=api_key, base_url=resolved_base, model=resolved_model)
+        return OpenAIAudioProvider(
+            api_key=api_key,
+            base_url=resolved_base,
+            model=resolved_model,
+            default_voice=voice or "alloy",
+        )
     raise ValueError(f"unknown AEGIS_AUDIO_PROVIDER {kind!r}")
 
 
