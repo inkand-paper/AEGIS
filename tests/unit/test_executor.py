@@ -364,6 +364,7 @@ def test_registry_lists_tools_in_the_neutral_model_format() -> None:
         "image_generate",
         "fs_edit",
         "shell_run_tests",
+        "shell_exec",
         "shell_run_formatter",
     }
     calculator = next(t for t in listing if t["name"] == "calculator")
@@ -375,7 +376,12 @@ def test_network_tools_are_only_listed_when_the_task_may_use_a_network() -> None
     registry = default_registry()
     with_network = {t["name"] for t in registry.list_for_model(network=True)}
     without = {t["name"] for t in registry.list_for_model(network=False)}
-    assert with_network - without == {"browser_navigate", "browser_read", "browser_click"}
+    assert with_network - without == {
+        "browser_navigate",
+        "browser_read",
+        "browser_click",
+        "web_fetch",
+    }
 
 
 def test_sandbox_tools_are_only_listed_for_sandboxed_tasks() -> None:

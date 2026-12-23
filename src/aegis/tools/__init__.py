@@ -11,7 +11,8 @@ from aegis.tools.desktop import desktop_tools
 from aegis.tools.filesystem import FsListTool, FsReadTool
 from aegis.tools.filewrite import FsEditTool, FsWriteTool
 from aegis.tools.image import ImageGenerateTool
-from aegis.tools.shell import FormatTool, RunTestsTool
+from aegis.tools.shell import FormatTool, RunTestsTool, ShellExecTool
+from aegis.tools.web import WebFetchTool
 
 
 def default_registry(
@@ -26,9 +27,11 @@ def default_registry(
     registry.register(FsWriteTool())
     registry.register(FsEditTool())
     registry.register(RunTestsTool(sandbox))
+    registry.register(ShellExecTool())
     registry.register(CodeExecTool(sandbox))
     registry.register(FormatTool())
     registry.register(ImageGenerateTool(images or ProceduralProvider()))
+    registry.register(WebFetchTool())
     for tool in browser_tools():
         registry.register(tool)
     for tool in desktop_tools(desktop):

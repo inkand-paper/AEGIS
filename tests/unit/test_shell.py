@@ -264,3 +264,64 @@ def test_formatter_refuses_symlinks_so_it_cannot_reach_outside_files(
     result = call(events, workspace, "shell_run_formatter", {})
     assert result.record.outcome in {ToolOutcome.TOOL_ERROR, ToolOutcome.POLICY_VIOLATION}
     assert outside.read_text(encoding="utf-8") == UGLY
+
+
+# ---------------------------------------------------------------------------- shell_exec
+
+
+def test_shell_exec_runs_allowlisted_program(events: EventLog, workspace: Path) -> None:
+    result = call(
+        events,
+        workspace,
+        "shell_exec",
+        {"program": "python", "args": ["-c", "print('hello-aegis')"]},
+    )
+    assert result.record.outcome is ToolOutcome.OK
+    data = result.record.result or {}
+    assert data["exit_code"] == 0
+    assert "hello-aegis" in data["output"]
+
+
+def test_shell_exec_rejects_disallowed_program(events: EventLog, workspace: Path) -> None:
+    for bad in ("powershell", "cmd", "bash", "rm"):
+        result = call(events, workspace, "shell_exec", {"program": bad, "args": []})
+        assert result.record.outcome is ToolOutcome.INVALID_ARGUMENTS
+
+
+def test_shell_exec_rejects_cwd_outside_workspace(events: EventLog, workspace: Path) -> None:
+    result = call(
+        events,
+        workspace,
+        "shell_exec",
+        {"program": "python", "args": ["-c", "print(1)"], "cwd": ".."},
+    )
+    assert result.record.outcome is ToolOutcome.POLICY_VIOLATION
+
+
+def test_shell_exec_needs_execute_approval(events: EventLog, workspace: Path) -> None:
+    result = call(
+        events,
+        workspace,
+        "shell_exec",
+        {"program": "python", "args": ["-c", "print(1)"]},
+        allowed=frozenset({"workspace"}),
+    )
+    assert result.record.outcome is ToolOutcome.APPROVAL_REQUIRED
+
+
+def test_shell_exec_hides_api_keys_from_child_env(
+    events: EventLog, workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AEGIS_API_KEY", "sk-secret-must-not-leak")
+    result = call(
+        events,
+        workspace,
+        "shell_exec",
+        {
+            "program": "python",
+            "args": ["-c", "import os; print(os.environ.get('AEGIS_API_KEY', 'MISSING'))"],
+        },
+    )
+    assert result.record.outcome is ToolOutcome.OK
+    assert "MISSING" in (result.record.result or {}).get("output", "")
+    assert "sk-secret" not in (result.record.result or {}).get("output", "")

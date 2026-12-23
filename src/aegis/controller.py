@@ -190,6 +190,8 @@ def _evidence_kind(tool_name: str, result: dict[str, Any] | None) -> EvidenceKin
     data = result or {}
     if tool_name == "shell_run_tests" and data.get("exit_code") == 0 and data.get("passed", 0) > 0:
         return EvidenceKind.TEST_PASS
+    if tool_name == "shell_exec" and data.get("exit_code") == 0:
+        return EvidenceKind.COMMAND_EXIT_ZERO
     if tool_name in BROWSER_TOOLS and data.get("url"):
         return EvidenceKind.BROWSER_STATE
     if tool_name in DESKTOP_TOOLS and data.get("window"):

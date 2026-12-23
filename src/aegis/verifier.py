@@ -48,6 +48,7 @@ class CriterionKind(StrEnum):
     URL_CONTAINS = "url_contains"
     DESKTOP_CONTAINS = "desktop_contains"
     IMAGE_SAVED = "image_saved"
+    COMMAND_SUCCEEDED = "command_succeeded"
 
 
 NO_ARGUMENT = frozenset({CriterionKind.TESTS_PASS})
@@ -261,6 +262,14 @@ class Verifier:
             last = states[-1:] if states else []
             matches = [
                 e for e in last if argument in str((e.payload.get("result") or {}).get("url", ""))
+            ]
+        elif criterion.kind is CriterionKind.COMMAND_SUCCEEDED:
+            matches = [
+                e
+                for e in evidence
+                if e.kind is EvidenceKind.COMMAND_EXIT_ZERO
+                and str(e.payload.get("arguments", {}).get("program", "")).lower()
+                == argument.lower()
             ]
         elif criterion.kind is CriterionKind.TOOL_USED:
             matches = [e for e in evidence if e.payload.get("tool_name") == argument]

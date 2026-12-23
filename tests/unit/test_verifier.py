@@ -218,3 +218,28 @@ def test_desktop_contains_needs_text_a_program_window_really_showed() -> None:
     assert failed_names(verify(["desktop_contains:Saved"], answer="Saved!"))
     browser_only = page("http://h/", "Saved", kind=EvidenceKind.BROWSER_STATE)
     assert failed_names(verify(["desktop_contains:Saved"], evidence=[CALC, browser_only]))
+
+
+def test_command_succeeded_requires_exit_zero_evidence() -> None:
+    ran = Evidence(
+        id="e-exec",
+        task_id="t",
+        step_id="s1",
+        kind=EvidenceKind.COMMAND_EXIT_ZERO,
+        payload={
+            "tool_name": "shell_exec",
+            "arguments": {"program": "python", "args": ["--version"]},
+            "result": {
+                "program": "python",
+                "exit_code": 0,
+                "output": "Python 3.13",
+                "output_truncated": False,
+            },
+            "outcome": "ok",
+        },
+        created_at=datetime.now(UTC),
+        source_tool_call_id="c1",
+    )
+    assert not failed_names(verify(["command_succeeded:python"], evidence=[ran]))
+    assert failed_names(verify(["command_succeeded:npm"], evidence=[ran]))
+    assert failed_names(verify(["command_succeeded:python"], evidence=[CALC]))

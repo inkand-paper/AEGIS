@@ -16,12 +16,13 @@ it still runs on the host as described above.
 import asyncio
 import os
 import re
+import shutil
 import signal
 import sys
 from pathlib import Path
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from aegis.sandbox import Sandbox, SandboxUnavailable
 from aegis.tools.base import SideEffects, Tool, ToolContext, ToolError, ToolUnavailable
@@ -80,16 +81,19 @@ async def _read_tail(stream: asyncio.StreamReader, limit: int) -> tuple[bytes, i
     return bytes(kept), total
 
 
-async def run_program(argv: list[str], workspace: Path) -> tuple[int, str, bool]:
+async def run_program(
+    argv: list[str], workspace: Path, *, cwd: Path | None = None
+) -> tuple[int, str, bool]:
     """Run a fixed command in the workspace. Returns (exit code, output tail, was_truncated).
 
     If the call is cancelled or times out (the dispatcher does both by cancelling us), the
     process and its children are killed before the cancellation continues.
     """
     root = workspace.resolve()
+    workdir = (cwd or root).resolve()
     process = await asyncio.create_subprocess_exec(
         *argv,
-        cwd=root,
+        cwd=workdir,
         env=clean_environment(root),
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
@@ -268,6 +272,126 @@ class FormatTool(Tool[FormatArgs, FormatResult]):
             exit_code=code,
             changed=bool(changed),
             files_changed=changed,
+            output=output,
+            output_truncated=truncated,
+        )
+
+
+# ---------------------------------------------------------------------------- shell_exec
+
+ALLOWED_EXEC_PROGRAMS = frozenset(
+    {
+        "python",
+        "uv",
+        "pip",
+        "pytest",
+        "ruff",
+        "mypy",
+        "node",
+        "npm",
+        "npx",
+        "pnpm",
+        "git",
+        "tsc",
+        "cargo",
+        "go",
+        "dotnet",
+    }
+)
+MAX_EXEC_ARGS = 40
+MAX_EXEC_ARG_CHARS = 500
+MAX_EXEC_TIMEOUT_S = 300.0
+
+
+class ShellExecArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    program: str = Field(
+        description=(
+            "Allowlisted developer tool to run (no shell): "
+            + ", ".join(sorted(ALLOWED_EXEC_PROGRAMS))
+        )
+    )
+    args: list[str] = Field(
+        default_factory=list,
+        max_length=MAX_EXEC_ARGS,
+        description="Arguments passed directly to the program (no shell expansion).",
+    )
+    cwd: str = Field(
+        default=".",
+        min_length=1,
+        max_length=200,
+        description="Working directory inside the workspace (relative path).",
+    )
+    timeout_s: float = Field(default=60.0, ge=1.0, le=MAX_EXEC_TIMEOUT_S)
+
+    @field_validator("program")
+    @classmethod
+    def _check_program(cls, v: str) -> str:
+        name = v.strip().lower()
+        if name not in ALLOWED_EXEC_PROGRAMS:
+            allowed = ", ".join(sorted(ALLOWED_EXEC_PROGRAMS))
+            raise ValueError(f"program {v!r} is not in allowlist ({allowed})")
+        return name
+
+    @field_validator("args")
+    @classmethod
+    def _check_args(cls, items: list[str]) -> list[str]:
+        for item in items:
+            if len(item) > MAX_EXEC_ARG_CHARS:
+                raise ValueError(f"argument exceeds {MAX_EXEC_ARG_CHARS} chars")
+            if "\x00" in item:
+                raise ValueError("argument contains NUL byte")
+        return items
+
+
+class ShellExecResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    program: str
+    exit_code: int
+    output: str
+    output_truncated: bool
+
+
+class ShellExecTool(Tool[ShellExecArgs, ShellExecResult]):
+    name = "shell_exec"
+    description = (
+        "Run an allowlisted developer program (python, uv, node, npm, npx, pnpm, git, pytest, "
+        "ruff, mypy, tsc, cargo, go, dotnet) inside the task workspace without a shell. "
+        "Needs execute approval or --allow-exec."
+    )
+    arg_model = ShellExecArgs
+    result_model = ShellExecResult
+    side_effects = "execute"
+    requires_network = False
+    idempotent = False
+    path_fields = ("cwd",)
+    timeout_s = MAX_EXEC_TIMEOUT_S + 10.0
+
+    async def execute(self, args: ShellExecArgs, ctx: ToolContext) -> ShellExecResult:
+        workdir = ctx.resolve(args.cwd)
+        if not workdir.is_dir():
+            raise ToolError(f"working directory does not exist: {args.cwd}")
+
+        if args.program == "python":
+            executable: str | None = sys.executable
+        else:
+            executable = shutil.which(args.program)
+        if not executable:
+            raise ToolUnavailable(f"program {args.program!r} is not installed or not on PATH")
+
+        try:
+            code, output, truncated = await asyncio.wait_for(
+                run_program([executable, *args.args], ctx.workspace, cwd=workdir),
+                timeout=args.timeout_s,
+            )
+        except TimeoutError:
+            raise ToolError(f"{args.program} timed out after {args.timeout_s:.0f}s") from None
+
+        return ShellExecResult(
+            program=args.program,
+            exit_code=code,
             output=output,
             output_truncated=truncated,
         )

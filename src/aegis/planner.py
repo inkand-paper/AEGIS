@@ -16,7 +16,7 @@ from aegis.models import Plan, Step, StepStatus, Task
 
 logger = logging.getLogger(__name__)
 
-MAX_STEPS = 10
+MAX_STEPS = 20
 MAX_STEP_CHARS = 500
 
 # The controller supplies this so that every planning call is budgeted, recorded and cancellable.
@@ -50,7 +50,7 @@ Break the objective into a short ordered plan. Reply with ONLY a JSON object, no
 {"steps": [{"description": "...", "depends_on": [1]}]}
 
 Rules:
-- 1 to 10 steps. Each step is one concrete action that can be done with the tools below.
+- 1 to 20 steps. Each step is one concrete action that can be done with the tools below.
 - Use the tools for facts and calculations. Never plan to guess something a tool can compute.
 - Plan only what the objective asks for. Do NOT add steps that write, edit or run anything
   (files, tests, formatters) unless the objective says to. Reporting a result is done in the
@@ -81,7 +81,7 @@ already done stay done and are not repeated. Reply with ONLY a JSON object, no o
 {"steps": [{"description": "...", "depends_on": [1]}]}
 
 Rules:
-- 1 to 10 steps. Each step is one concrete action that can be done with the tools below.
+- 1 to 20 steps. Each step is one concrete action that can be done with the tools below.
 - Do NOT repeat the approach that failed. Choose a different way, or a smaller piece of work.
 - Only plan what the tools below can really do. You can parse, count, sort and reformat data
   yourself, so a missing "CSV tool" is not a limit. Only if the objective needs an outside
