@@ -30,11 +30,21 @@ class Settings(BaseSettings):
     workspaces_dir: Path = Path("workspaces")
     default_budget: Budget = Field(default_factory=Budget)
 
-    # --- image generation (Phase 8) ---
+    # --- image, audio, video generation ---
     image_provider: str = "procedural"  # procedural (offline test provider) | openai | custom
     image_api_key: SecretStr | None = None
     image_base_url: str | None = None
     image_model: str | None = None
+
+    audio_provider: str = "procedural"  # procedural | openai | custom
+    audio_api_key: SecretStr | None = None
+    audio_base_url: str | None = None
+    audio_model: str | None = None
+
+    video_provider: str = "procedural"  # procedural | openai | custom
+    video_api_key: SecretStr | None = None
+    video_base_url: str | None = None
+    video_model: str | None = None
 
     # --- browser (Phase 5) ---
     browser_executable: str | None = None

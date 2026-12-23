@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from aegis.images import ImageError, inspect_image
+from aegis.media import MediaError, inspect_audio, inspect_video
 from aegis.models import Evidence, EvidenceKind, Plan, StepStatus, VerificationResult
 
 VERIFIER_VERSION = "0.5"
@@ -48,6 +49,8 @@ class CriterionKind(StrEnum):
     URL_CONTAINS = "url_contains"
     DESKTOP_CONTAINS = "desktop_contains"
     IMAGE_SAVED = "image_saved"
+    AUDIO_SAVED = "audio_saved"
+    VIDEO_SAVED = "video_saved"
     COMMAND_SUCCEEDED = "command_succeeded"
 
 
@@ -210,6 +213,47 @@ class Verifier:
             name, True, f"{info.format} {info.width}x{info.height}, sha256 {info.sha256[:12]}", ids
         )
 
+    @staticmethod
+    def _check_media_saved(
+        name: str,
+        argument: str,
+        evidence: list[Evidence],
+        workspace: Path | None,
+        *,
+        tool_name: str,
+        kind_label: str,
+    ) -> dict[str, Any]:
+        """The recorded hash must match the audio/video file on disk NOW."""
+        wanted = _normalize_path(argument)
+        saved = [
+            e
+            for e in evidence
+            if e.kind is EvidenceKind.ARTIFACT_HASH
+            and e.payload.get("tool_name") == tool_name
+            and _normalize_path(str((e.payload.get("result") or {}).get("path", ""))) == wanted
+        ]
+        if not saved:
+            return _check(name, False, f"{tool_name} never saved that file")
+        latest = saved[-1]
+        ids = [latest.id]
+        if workspace is None:
+            return _check(name, False, "no workspace to check the file in", ids)
+        root = workspace.resolve()
+        target = (root / wanted).resolve()
+        if not target.is_relative_to(root) or not target.is_file():
+            return _check(name, False, "the file is not in the workspace any more", ids)
+        try:
+            raw = target.read_bytes()
+            info = inspect_audio(raw) if tool_name == "audio_generate" else inspect_video(raw)
+        except (MediaError, OSError) as exc:
+            return _check(name, False, f"the file on disk is not valid {kind_label}: {exc}", ids)
+        recorded = (latest.payload.get("result") or {}).get("sha256")
+        if info.sha256 != recorded:
+            return _check(name, False, f"the file changed after {tool_name} saved it", ids)
+        return _check(
+            name, True, f"{info.format} {info.size_bytes}B, sha256 {info.sha256[:12]}", ids
+        )
+
     def _check_criterion(
         self,
         criterion: Criterion,
@@ -233,6 +277,16 @@ class Verifier:
 
         if criterion.kind is CriterionKind.IMAGE_SAVED:
             return self._check_image_saved(name, argument, evidence, workspace)
+
+        if criterion.kind is CriterionKind.AUDIO_SAVED:
+            return self._check_media_saved(
+                name, argument, evidence, workspace, tool_name="audio_generate", kind_label="audio"
+            )
+
+        if criterion.kind is CriterionKind.VIDEO_SAVED:
+            return self._check_media_saved(
+                name, argument, evidence, workspace, tool_name="video_generate", kind_label="video"
+            )
 
         if criterion.kind is CriterionKind.FILE_WRITTEN:
             wanted = _normalize_path(argument)

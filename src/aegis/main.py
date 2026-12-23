@@ -28,6 +28,7 @@ from aegis.config import get_settings
 from aegis.controller import TERMINAL, Controller, InvalidTransition, TaskNotFound
 from aegis.images import ImageProvider, build_image_provider
 from aegis.log import setup_logging
+from aegis.media import AudioProvider, VideoProvider, build_audio_provider, build_video_provider
 from aegis.memory import EventLog, LeaseHeld
 from aegis.model_client import ModelClient
 from aegis.models import Budget, Task, TaskState
@@ -346,6 +347,28 @@ def _image_provider() -> ImageProvider:
     )
 
 
+def _audio_provider() -> AudioProvider:
+    settings = get_settings()
+    key = settings.audio_api_key.get_secret_value() if settings.audio_api_key else None
+    return build_audio_provider(
+        settings.audio_provider,
+        api_key=key,
+        base_url=settings.audio_base_url,
+        model=settings.audio_model,
+    )
+
+
+def _video_provider() -> VideoProvider:
+    settings = get_settings()
+    key = settings.video_api_key.get_secret_value() if settings.video_api_key else None
+    return build_video_provider(
+        settings.video_provider,
+        api_key=key,
+        base_url=settings.video_base_url,
+        model=settings.video_model,
+    )
+
+
 def _desktop_backend() -> Any:
     """The real Windows backend on Windows, nothing elsewhere (the tools then say so)."""
     if sys.platform != "win32":
@@ -382,7 +405,13 @@ def _controller(model: ModelClient, budget: Budget | None = None) -> Controller:
     settings = get_settings()
     return Controller(
         model,
-        default_registry(_sandbox(), _desktop_backend(), _image_provider()),
+        default_registry(
+            _sandbox(),
+            _desktop_backend(),
+            _image_provider(),
+            _audio_provider(),
+            _video_provider(),
+        ),
         EventLog(_events_path()),
         workspaces_dir=settings.workspaces_dir,
         default_budget=budget,
