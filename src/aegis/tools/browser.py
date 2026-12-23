@@ -36,6 +36,7 @@ from urllib.parse import urljoin, urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from aegis.config import get_settings
 from aegis.netpolicy import HostNotAllowed
 from aegis.netpolicy import check_url as _check_url
 from aegis.tools.base import PolicyError, Tool, ToolContext, ToolError, ToolUnavailable
@@ -141,7 +142,9 @@ class BrowserManager:
         session = _Session(ctx.allowed_hosts)
         try:
             session.playwright = await async_playwright().start()
-            executable = os.environ.get(BROWSER_PATH_ENV) or None
+            executable = (
+                os.environ.get(BROWSER_PATH_ENV) or get_settings().browser_executable or None
+            )
             session.browser = await session.playwright.chromium.launch(
                 headless=True, executable_path=executable
             )

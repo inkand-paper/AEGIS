@@ -1,6 +1,8 @@
 .env
 data/
 workspaces/
+runs/
+desktop_smoke.png
 
 __pycache__/
 *.pyc

@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     image_base_url: str | None = None
     image_model: str | None = None
 
+    # --- browser (Phase 5) ---
+    browser_executable: str | None = None
+
     # --- Docker sandbox for `submit --sandbox` (Phase 6) ---
     sandbox_image: str = "aegis-sandbox:latest"
     sandbox_memory_mb: int = Field(default=256, ge=16)
