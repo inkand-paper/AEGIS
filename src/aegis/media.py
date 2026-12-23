@@ -39,6 +39,16 @@ class MediaError(Exception):
     """Generation failed or the bytes are not a valid audio/video file."""
 
 
+def _http_error_detail(resp: httpx.Response) -> str:
+    try:
+        err = resp.json().get("error")
+        msg = err.get("message") if isinstance(err, dict) else str(err or "")
+    except ValueError:
+        msg = resp.text
+    cleaned = " ".join(str(msg).split())[:200]
+    return f": {cleaned}" if cleaned else ""
+
+
 class AudioInfo(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -230,7 +240,8 @@ class OpenAIAudioProvider:
             except httpx.HTTPError as exc:
                 raise MediaError(f"audio request failed: {type(exc).__name__}") from None
         if resp.status_code >= 400:
-            raise MediaError(f"audio provider returned HTTP {resp.status_code}")
+            detail = _http_error_detail(resp)
+            raise MediaError(f"audio provider returned HTTP {resp.status_code}{detail}")
         return GeneratedMedia(
             data=resp.content, provider=self.name, model=self._model, depicts_prompt=True
         )
@@ -370,7 +381,8 @@ class OpenAICompatVideoProvider:
             except httpx.HTTPError as exc:
                 raise MediaError(f"video request failed: {type(exc).__name__}") from None
         if resp.status_code >= 400:
-            raise MediaError(f"video provider returned HTTP {resp.status_code}")
+            detail = _http_error_detail(resp)
+            raise MediaError(f"video provider returned HTTP {resp.status_code}{detail}")
         payload = resp.json()
         items = payload.get("data") or []
         b64 = items[0].get("b64_json") if items else None
