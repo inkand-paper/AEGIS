@@ -311,6 +311,63 @@ class OpenAIImagesProvider:
         return GeneratedImage(data, self.name, self.model)
 
 
+class GeminiImagesProvider:
+    """Google Gemini native image generation: POST .../models/{model}:generateContent."""
+
+    depicts_prompt: bool = True
+
+    def __init__(
+        self,
+        *,
+        api_key: str | None,
+        model: str = "gemini-2.5-flash-image",
+        base_url: str = "https://generativelanguage.googleapis.com/v1beta",
+    ) -> None:
+        if not api_key:
+            raise ValueError("AEGIS_IMAGE_API_KEY (or AEGIS_API_KEY) is required for gemini images")
+        self.name: str = "gemini"
+        self.model: str | None = model
+        clean_base = base_url.rstrip("/")
+        self.endpoint: str | None = f"{clean_base}/models/{model}:generateContent"
+        self._api_key = api_key
+
+    async def generate(
+        self, prompt: str, *, width: int, height: int, seed: int | None
+    ) -> GeneratedImage:
+        body: dict[str, Any] = {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {"responseModalities": ["IMAGE"]},
+        }
+        assert self.endpoint is not None
+        try:
+            async with httpx.AsyncClient(timeout=120.0, follow_redirects=False) as client:
+                response = await client.post(
+                    self.endpoint,
+                    params={"key": self._api_key},
+                    json=body,
+                )
+        except httpx.HTTPError as exc:
+            raise ImageError(f"could not reach the image provider: {type(exc).__name__}") from None
+        if response.status_code != 200:
+            snippet = response.text[:200].replace(self._api_key, "***")
+            raise ImageError(f"the image provider answered HTTP {response.status_code}: {snippet}")
+        try:
+            candidates = response.json()["candidates"]
+            parts = candidates[0]["content"]["parts"]
+            encoded = next(
+                p["inlineData"]["data"]
+                for p in parts
+                if isinstance(p, dict) and "inlineData" in p
+            )
+        except (ValueError, KeyError, IndexError, TypeError, StopIteration):
+            raise ImageError("the image provider returned no inline image") from None
+        try:
+            data = base64.b64decode(encoded, validate=True)
+        except ValueError:
+            raise ImageError("the image provider returned invalid base64") from None
+        return GeneratedImage(data, self.name, self.model)
+
+
 PRESETS: dict[str, tuple[str, str]] = {
     # name: (base_url, default model). Unverified against the live service: see the README.
     "openai": ("https://api.openai.com/v1", "gpt-image-1"),
@@ -324,6 +381,12 @@ def build_image_provider(
     kind = (kind or "procedural").strip().lower()
     if kind == "procedural":
         return ProceduralProvider()
+    if kind == "gemini":
+        return GeminiImagesProvider(
+            api_key=api_key,
+            model=model or "gemini-2.5-flash-image",
+            base_url=base_url or "https://generativelanguage.googleapis.com/v1beta",
+        )
     if kind in PRESETS or kind == "custom":
         preset_url, preset_model = PRESETS.get(kind, ("", ""))
         url = base_url or preset_url
@@ -333,7 +396,7 @@ def build_image_provider(
         if not chosen_model:
             raise ValueError("AEGIS_IMAGE_MODEL is required for AEGIS_IMAGE_PROVIDER=custom")
         return OpenAIImagesProvider(base_url=url, api_key=api_key, model=chosen_model, name=kind)
-    known = ", ".join(["procedural", *PRESETS, "custom"])
+    known = ", ".join(["procedural", "gemini", *PRESETS, "custom"])
     raise ValueError(f"unknown image provider {kind!r}. Known: {known}")
 
 

@@ -339,6 +339,9 @@ def _sandbox_command(args: argparse.Namespace) -> int:
 def _image_provider() -> ImageProvider:
     settings = get_settings()
     key = settings.image_api_key.get_secret_value() if settings.image_api_key else None
+    if key is None and settings.image_provider.strip().lower() == "gemini" and settings.api_key:
+        if settings.provider.strip().lower() == "gemini":
+            key = settings.api_key.get_secret_value()
     return build_image_provider(
         settings.image_provider,
         api_key=key,

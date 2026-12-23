@@ -298,6 +298,8 @@ def test_settings_choose_the_provider() -> None:
     )
     openai = build_image_provider("openai", api_key="k", base_url=None, model=None)
     assert openai.endpoint == "https://api.openai.com/v1/images/generations"
+    gemini = build_image_provider("gemini", api_key="k", base_url=None, model=None)
+    assert gemini.endpoint is not None and "gemini-2.5-flash-image:generateContent" in gemini.endpoint
     custom = build_image_provider("custom", api_key=None, base_url="http://h:1/v1", model="m")
     assert custom.endpoint == "http://h:1/v1/images/generations"
     with pytest.raises(ValueError, match="BASE_URL"):
