@@ -20,7 +20,8 @@ The full design, safety model and phase plan are in [docs/design.md](docs/design
 | 6 | Docker sandbox for running code (`--sandbox`, `code_exec`) | done |
 | 7 | Windows desktop automation (`--allow-app`, `actions` log) | built, real backend unverified |
 | 8 | Image generation (`image_generate`, `image_saved` check) | built, hosted provider unverified |
-| 9 | Benchmark harness: 33 tasks, independent oracle, six metrics (`aegis bench`) | built, not yet run with a real model |
+| 9 | Benchmark harness: 33 tasks, independent oracle, six metrics (`aegis bench`) | done (Groq & Gemini runs in [docs/benchmark.md](docs/benchmark.md)) |
+| v2 | `shell_exec`, `web_fetch`, `browser_type`, `audio_generate`, `video_generate` | done |
 
 ## Setup
 
@@ -61,8 +62,9 @@ uv run aegis status <task_id>
 ```
 
 Acceptance criteria: `tool_used:<tool>`, `result_contains:<text>`, `file_read:<path>`,
-`answer_contains:<text>`, `file_written:<path>`, `tests_pass`, `page_contains:<text>`,
-`url_contains:<text>`, `desktop_contains:<text>`, `image_saved:<path>`. A task only completes if the
+`answer_contains:<text>`, `file_written:<path>`, `tests_pass`, `command_succeeded:<program>`,
+`page_contains:<text>`, `url_contains:<text>`, `desktop_contains:<text>`,
+`image_saved:<path>`, `audio_saved:<path>`, `video_saved:<path>`. A task only completes if the
 verifier finds matching tool evidence. `tests_pass` needs a `shell_run_tests` run that exited 0
 with at least one passing test, and it goes stale: if any file changed after that run, the task
 must run the tests again.
@@ -140,9 +142,9 @@ uv run aegis submit "Open http://localhost:8000 and tell me what the product lis
     --allow-host localhost:8000 --accept page_contains:Item
 ```
 
-Tools: `browser_navigate` (open a URL), `browser_read` (read the page again) and `browser_click`.
-Pages are given to the model as text plus a numbered list of links and buttons. There is no
-screenshot, and there is NO tool that types, so the agent cannot log in or fill in a form.
+Tools: `browser_navigate` (open a URL), `browser_read` (read the page again), `browser_click`,
+and `browser_type` (fill non-sensitive inputs on allowed hosts; password/secret fields are refused
+by policy). Pages are given to the model as text plus a numbered list of links, buttons, and inputs.
 
 - `--allow-host example.com` allows that exact host; `*.example.com` allows its subdomains (not
   `example.com` itself); add `:port` to restrict the port. Repeat the flag for more hosts.

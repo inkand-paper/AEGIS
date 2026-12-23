@@ -27,9 +27,11 @@ from aegis.tools.browser import (
     BrowserManager,
     BrowserNavigateTool,
     BrowserReadTool,
+    BrowserTypeTool,
     ClickArgs,
     NavigateArgs,
     PageState,
+    TypeArgs,
     _NoArgs,
 )
 
@@ -134,6 +136,15 @@ PAGES = {
     "/popup": (
         '<html><title>Popup</title><body><a target="_blank" href="/products">Open</a></body></html>'
     ),
+    "/form": """<html><title>Form</title><body>
+        <input id="q" name="query" placeholder="Search items" type="text">
+        <input id="pw" name="password" placeholder="Password" type="password">
+        <button onclick="document.getElementById('out').textContent=
+          'Result: ' + document.getElementById('q').value">
+          Go
+        </button>
+        <p id="out"></p>
+        </body></html>""",
 }
 
 
@@ -621,3 +632,36 @@ def test_workflow_an_attempt_to_leave_the_allowed_site_is_refused_and_recorded(
     outcomes = [e.payload["outcome"] for e in events.events(task.id, EventType.TOOL_RESULT)]
     assert outcomes == ["ok", "policy_violation"]
     assert site.other_hits == {}
+
+
+@needs_chromium
+def test_browser_type_fills_input_and_refuses_password_fields(
+    tmp_path: Path, site: Site
+) -> None:
+    manager = BrowserManager()
+    nav = BrowserNavigateTool(manager)
+    typer = BrowserTypeTool(manager)
+    click = BrowserClickTool(manager)
+    c = ctx(tmp_path, site)
+
+    async def scenario() -> None:
+        try:
+            state = await nav.execute(NavigateArgs(url=site.origin + "/form"), c)
+            q_el = next(e for e in state.elements if e.kind == "input" and "Search" in e.text)
+            pw_el = next(e for e in state.elements if e.kind == "input" and "Password" in e.text)
+            go_el = next(e for e in state.elements if e.kind == "button" and e.text == "Go")
+
+            with pytest.raises(PolicyError, match="password"):
+                await typer.execute(
+                    TypeArgs(element=pw_el.id, name=pw_el.text, text="secret123"), c
+                )
+
+            await typer.execute(TypeArgs(element=q_el.id, name=q_el.text, text="laptop"), c)
+            after = await click.execute(
+                ClickArgs(element=go_el.id, text=go_el.text, expect_text="Result: laptop"), c
+            )
+            assert "Result: laptop" in after.text
+        finally:
+            await manager.close_task(c.task_id)
+
+    asyncio.run(scenario())

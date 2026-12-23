@@ -62,25 +62,43 @@ _LIST_ELEMENTS_JS = """
     return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
   };
   const out = [];
-  const selector = 'a[href], button, [role=button], input[type=submit], input[type=button]';
+  const selector =
+    'a[href], button, [role=button], input[type=submit], input[type=button], ' +
+    'input:not([type=hidden]):not([type=submit]):not([type=button]), textarea';
   for (const e of document.querySelectorAll(selector)) {
     if (out.length >= max) break;
     if (!visible(e) || e.disabled) continue;
-    const text = (e.innerText || e.value || e.getAttribute('aria-label') || '')
-      .trim().replace(/\\s+/g, ' ').slice(0, 80);
+    const isInput = (e.tagName === 'INPUT' && e.type !== 'submit' && e.type !== 'button')
+      || e.tagName === 'TEXTAREA';
+    const rawText = isInput
+      ? (
+        e.getAttribute('aria-label') || e.getAttribute('placeholder') ||
+        e.name || e.id || e.type || 'input'
+      )
+      : (e.innerText || e.value || e.getAttribute('aria-label') || '');
+    const text = rawText.trim().replace(/\\s+/g, ' ').slice(0, 80);
     if (!text) continue;
     const id = out.length;
     e.setAttribute('data-aegis-id', String(id));
-    out.push({id, kind: e.tagName === 'A' ? 'link' : 'button', text,
-              href: e.tagName === 'A' ? e.href : null});
+    const kind = e.tagName === 'A' ? 'link' : (isInput ? 'input' : 'button');
+    out.push({id, kind, text, href: e.tagName === 'A' ? e.href : null});
   }
   return out;
 }
 """
 
 _ELEMENT_TEXT_JS = """
-(e) => (e.innerText || e.value || e.getAttribute('aria-label') || '')
-  .trim().replace(/\\s+/g, ' ').slice(0, 80)
+(e) => {
+  const isInput = (e.tagName === 'INPUT' && e.type !== 'submit' && e.type !== 'button')
+    || e.tagName === 'TEXTAREA';
+  const raw = isInput
+    ? (
+      e.getAttribute('aria-label') || e.getAttribute('placeholder') ||
+      e.name || e.id || e.type || 'input'
+    )
+    : (e.innerText || e.value || e.getAttribute('aria-label') || '');
+  return raw.trim().replace(/\\s+/g, ' ').slice(0, 80);
+}
 """
 
 
@@ -94,7 +112,7 @@ def check_url(url: str, allowed: frozenset[str]) -> str:
 
 class Element(BaseModel):
     id: int
-    kind: Literal["link", "button"]
+    kind: Literal["link", "button", "input"]
     text: str
     href: str | None = None
 
@@ -424,10 +442,79 @@ class BrowserClickTool(Tool[ClickArgs, PageState]):
             await asyncio.sleep(0.1)
 
 
+_SENSITIVE_INPUT_WORDS = ("password", "passwd", "secret", "token", "passcode", "cvv", "ssn")
+
+
+class TypeArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    element: int = Field(ge=0, description="The numeric id of an input element from the listing.")
+    name: str = Field(
+        min_length=1, max_length=120, description="Exact label/name of that input from the listing."
+    )
+    text: str = Field(max_length=1000, description="Text to type into the input.")
+    clear: bool = Field(default=True, description="Replace existing input text.")
+
+
+class BrowserTypeTool(Tool[TypeArgs, PageState]):
+    name = "browser_type"
+    description = (
+        "Type text into a form input or textarea on the current page (by id and exact name). "
+        "Password and secret fields are refused by policy."
+    )
+    arg_model = TypeArgs
+    result_model = PageState
+    side_effects = "external"
+    requires_network = True
+    idempotent = False
+    timeout_s = 30.0
+
+    def __init__(self, manager: BrowserManager) -> None:
+        self._manager = manager
+
+    async def execute(self, args: TypeArgs, ctx: ToolContext) -> PageState:
+        session = self._manager.existing(ctx.task_id)
+        if session is None or session.page is None:
+            raise _no_page()
+        page = session.page
+        locator = page.locator(f'[data-aegis-id="{args.element}"]')
+        if await locator.count() != 1:
+            raise ToolError(
+                f"element {args.element} is not on the page any more. "
+                "Call browser_read to get the current elements."
+            )
+        actual = " ".join((await locator.evaluate(_ELEMENT_TEXT_JS)).split())
+        if actual != " ".join(args.name.split()):
+            raise ToolError(
+                f"element {args.element} is {actual!r}, not {args.name!r}. "
+                "The page changed. Call browser_read to get the current elements."
+            )
+        meta = await locator.evaluate(
+            "e => [e.tagName, (e.type || '').toLowerCase(), "
+            "(e.name || '') + ' ' + (e.id || '') + ' ' + (e.placeholder || '') + ' ' + "
+            "(e.getAttribute('aria-label') || '')]"
+        )
+        tag, input_type, hint = meta[0], meta[1], str(meta[2]).lower()
+        if tag not in {"INPUT", "TEXTAREA"} or input_type in {"submit", "button"}:
+            raise ToolError(f"element {args.element} ({args.name!r}) is not a text input")
+        if input_type == "password" or any(w in hint for w in _SENSITIVE_INPUT_WORDS):
+            raise PolicyError("refusing to type into a password or sensitive field")
+        try:
+            if args.clear:
+                await locator.fill(args.text, timeout=CLICK_TIMEOUT_MS)
+            else:
+                await locator.type(args.text, timeout=CLICK_TIMEOUT_MS)
+        except Exception as exc:
+            reason = str(exc).split("\n", 1)[0][:200]
+            raise ToolError(f"could not type into {args.name!r}: {reason}") from None
+        return await _page_state(session, note=f"typed into {args.name!r}")
+
+
 def browser_tools() -> list[Tool[Any, Any]]:
     manager = BrowserManager()
     return [
         BrowserNavigateTool(manager),
         BrowserReadTool(manager),
         BrowserClickTool(manager),
+        BrowserTypeTool(manager),
     ]

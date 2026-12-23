@@ -382,6 +382,7 @@ def test_network_tools_are_only_listed_when_the_task_may_use_a_network() -> None
         "browser_navigate",
         "browser_read",
         "browser_click",
+        "browser_type",
         "web_fetch",
     }
 

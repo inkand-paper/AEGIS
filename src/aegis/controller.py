@@ -235,7 +235,9 @@ def budget_exceeded(usage: BudgetUsage, budget: Budget) -> str | None:
     return None
 
 
-BROWSER_TOOLS = frozenset({"browser_navigate", "browser_read", "browser_click"})
+BROWSER_TOOLS = frozenset(
+    {"browser_navigate", "browser_read", "browser_click", "browser_type"}
+)
 DESKTOP_TOOLS = frozenset(
     {"desktop_windows", "desktop_inspect", "desktop_click", "desktop_type", "desktop_launch"}
 )
